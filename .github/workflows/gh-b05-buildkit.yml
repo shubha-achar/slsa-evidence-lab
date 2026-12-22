@@ -1,0 +1,41 @@
+name: gh-b05-buildkit
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build with provenance
+        run: |
+          set -eu
+          mkdir -p ctx out
+          printf 'hello %s\n' "$GITHUB_RUN_ID" > ctx/hello.txt
+          printf 'FROM scratch\nCOPY hello.txt /hello.txt\n' > ctx/Dockerfile
+          docker buildx version > out/buildx_version.txt
+          docker buildx build --attest type=provenance,mode=max --output type=oci,dest=out/image.oci.tar ctx 2>&1 | tee out/build_log.txt
+      - name: Extract provenance
+        run: |
+          python3 - <<'PY'
+          import tarfile, json, os, hashlib
+          t = tarfile.open("out/image.oci.tar")
+          os.makedirs("out/blobs_inspected", exist_ok=True)
+          found = []
+          for m in t.getmembers():
+              if not m.isfile() or not m.name.startswith("blobs/sha256/"): continue
+              data = t.extractfile(m).read()
+              try: j = json.loads(data)
+              except Exception: continue
+              open("out/blobs_inspected/" + os.path.basename(m.name) + ".json", "wb").write(data)
+              if isinstance(j, dict) and "predicateType" in j:
+                  open("out/provenance_statement.json", "wb").write(data); found.append(m.name)
+          t.extract("index.json", "out/oci_layout") if "index.json" in t.getnames() else None
+          open("out/extract_note.txt", "w").write("statements found: %r\nunsigned: no DSSE envelope/signature in the layer\n" % found)
+          PY
+          rm -f out/image.oci.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gh-b05
+          path: out/

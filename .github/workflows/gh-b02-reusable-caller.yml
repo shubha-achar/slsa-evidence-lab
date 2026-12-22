@@ -1,0 +1,9 @@
+name: gh-b02-reusable-caller
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+jobs:
+  call:
+    uses: ./.github/workflows/reusable-build-attest.yml

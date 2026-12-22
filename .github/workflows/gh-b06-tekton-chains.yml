@@ -1,0 +1,68 @@
+name: gh-b06-tekton-chains
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+      - name: Install Tekton Pipelines v1.19.0 and Chains v0.30.0
+        run: |
+          set -eu
+          mkdir -p out
+          kubectl apply -f https://storage.googleapis.com/tekton-releases/pipeline/previous/v1.19.0/release.yaml
+          kubectl wait --for=condition=Available deployment --all -n tekton-pipelines --timeout=240s
+          kubectl apply -f https://storage.googleapis.com/tekton-releases/chains/previous/v0.30.0/release.yaml
+          kubectl wait --for=condition=Available deployment --all -n tekton-chains --timeout=240s
+      - name: Configure Chains (cosign key in secret, slsa/v1, x509)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG=$(gh api repos/sigstore/cosign/releases/latest --jq .tag_name)
+          mkdir tools && cd tools
+          gh release download "$TAG" -R sigstore/cosign -p cosign-linux-amd64 -p cosign_checksums.txt
+          grep " cosign-linux-amd64$" cosign_checksums.txt | sha256sum -c -
+          chmod +x cosign-linux-amd64; cd ..
+          export COSIGN_PASSWORD=$(head -c 24 /dev/urandom | base64)
+          tools/cosign-linux-amd64 generate-key-pair k8s://tekton-chains/signing-secrets
+          kubectl patch configmap chains-config -n tekton-chains -p='{"data":{"artifacts.taskrun.format":"slsa/v1","artifacts.taskrun.storage":"tekton","artifacts.taskrun.signer":"x509"}}'
+          kubectl rollout restart deployment tekton-chains-controller -n tekton-chains
+          kubectl rollout status deployment tekton-chains-controller -n tekton-chains --timeout=120s
+          kubectl get configmap chains-config -n tekton-chains -o yaml > out/chains-config.yaml
+      - name: Run TaskRun and export
+        run: |
+          set -eu
+          cat <<'EOF' | kubectl create -f -
+          apiVersion: tekton.dev/v1
+          kind: TaskRun
+          metadata:
+            generateName: lab-
+          spec:
+            taskSpec:
+              results:
+                - name: ARTIFACT_URI
+                - name: ARTIFACT_DIGEST
+              steps:
+                - name: produce
+                  image: alpine:3.20
+                  script: |
+                    echo -n "example.invalid/lab/artifact" > $(results.ARTIFACT_URI.path)
+                    echo -n "sha256:$(echo lab | sha256sum | cut -d' ' -f1)" > $(results.ARTIFACT_DIGEST.path)
+          EOF
+          TR=$(kubectl get taskrun -o name | head -1)
+          kubectl wait --for=condition=Succeeded "$TR" --timeout=240s
+          for i in $(seq 1 30); do
+            [ "$(kubectl get "$TR" -o jsonpath='{.metadata.annotations.chains\.tekton\.dev/signed}')" = "true" ] && break
+            sleep 5
+          done
+          kubectl get "$TR" -o json > out/taskrun.json
+          kubectl logs -n tekton-chains deploy/tekton-chains-controller --tail=200 > out/chains-controller.log 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gh-b06
+          path: out/

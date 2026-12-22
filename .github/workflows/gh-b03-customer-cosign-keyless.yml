@@ -1,0 +1,68 @@
+name: gh-b03-customer-cosign-keyless
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build tiny artifact
+        run: |
+          mkdir -p out
+          printf 'slsa-evidence-lab artifact run=%s\n' "$GITHUB_RUN_ID" > out/artifact.txt
+          (cd out && sha256sum artifact.txt > artifact.sha256 && cat artifact.sha256)
+      - name: Get cosign (checksum verified) and capture help
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p out tools
+          TAG=$(gh api repos/sigstore/cosign/releases/latest --jq .tag_name)
+          echo "$TAG" > out/cosign_tag.txt
+          (cd tools && gh release download "$TAG" -R sigstore/cosign -p cosign-linux-amd64 -p cosign_checksums.txt && grep " cosign-linux-amd64$" cosign_checksums.txt | tee ../out/cosign_checksum_line.txt | sha256sum -c - | tee ../out/cosign_checksum_result.txt && chmod +x cosign-linux-amd64)
+          tools/cosign-linux-amd64 attest-blob --help > out/attest-blob-help.txt 2>&1 || true
+          tools/cosign-linux-amd64 version > out/cosign_version.txt 2>&1 || true
+      - name: Write customer predicate
+        run: |
+          python3 - <<'PY'
+          import os, json
+          e = os.environ
+          pred = {
+            "buildDefinition": {
+              "buildType": "https://slsa-evidence-lab.invalid/github-customer/v1",
+              "externalParameters": {"workflow": e["GITHUB_WORKFLOW_REF"], "event": e["GITHUB_EVENT_NAME"]},
+              "internalParameters": {"runnerEnvironment": e.get("RUNNER_ENVIRONMENT"), "runnerOS": e.get("RUNNER_OS")},
+              "resolvedDependencies": [{"uri": "git+" + e["GITHUB_SERVER_URL"] + "/" + e["GITHUB_REPOSITORY"] + "@" + e["GITHUB_REF"], "digest": {"gitCommit": e["GITHUB_SHA"]}}]
+            },
+            "runDetails": {
+              "builder": {"id": e["GITHUB_SERVER_URL"] + "/" + e["GITHUB_REPOSITORY"] + "/.github/workflows/" + e["GITHUB_WORKFLOW_REF"].split("/.github/workflows/")[1].split("@")[0]},
+              "metadata": {"invocationId": e["GITHUB_SERVER_URL"] + "/" + e["GITHUB_REPOSITORY"] + "/actions/runs/" + e["GITHUB_RUN_ID"] + "/attempts/" + e["GITHUB_RUN_ATTEMPT"]}
+            }
+          }
+          os.makedirs("out", exist_ok=True)
+          json.dump(pred, open("out/predicate.json", "w"), indent=2)
+          PY
+      - name: Sign predicate keyless
+        run: |
+          tools/cosign-linux-amd64 attest-blob --predicate out/predicate.json --type slsaprovenance1 --bundle out/customer.sigstore.json --yes out/artifact.txt 2>&1 | tee out/cosign_attest_log.txt
+      - name: Capture OIDC claims (payload only) and CI variable allowlist
+        run: |
+          mkdir -p out
+          python3 - <<'PY'
+          import os, json, base64, urllib.request
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sigstore"
+          req = urllib.request.Request(url, headers={"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          tok = json.load(urllib.request.urlopen(req))["value"]
+          p = tok.split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+          claims = {k: v for k, v in claims.items() if "email" not in k.lower()}
+          json.dump(claims, open("out/oidc_claims_sigstore.json", "w"), indent=2, sort_keys=True)
+          names = ["GITHUB_REPOSITORY","GITHUB_REPOSITORY_ID","GITHUB_REPOSITORY_OWNER_ID","GITHUB_SHA","GITHUB_REF","GITHUB_WORKFLOW_REF","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_EVENT_NAME","RUNNER_ENVIRONMENT","RUNNER_OS","GITHUB_SERVER_URL","GITHUB_JOB"]
+          json.dump({n: os.environ.get(n) for n in names}, open("out/ci_variable_allowlist.json", "w"), indent=2)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gh-b03
+          path: out/

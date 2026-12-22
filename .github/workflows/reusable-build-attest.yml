@@ -1,0 +1,43 @@
+name: reusable-build-attest
+on:
+  workflow_call:
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build tiny artifact
+        run: |
+          mkdir -p out
+          printf 'slsa-evidence-lab artifact run=%s\n' "$GITHUB_RUN_ID" > out/artifact.txt
+          (cd out && sha256sum artifact.txt > artifact.sha256 && cat artifact.sha256)
+      - name: Attest
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/artifact.txt
+      - name: Keep bundle
+        run: cp "${{ steps.attest.outputs.bundle-path }}" out/provenance.sigstore.json
+      - name: Capture OIDC claims (payload only) and CI variable allowlist
+        run: |
+          mkdir -p out
+          python3 - <<'PY'
+          import os, json, base64, urllib.request
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sigstore"
+          req = urllib.request.Request(url, headers={"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          tok = json.load(urllib.request.urlopen(req))["value"]
+          p = tok.split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+          claims = {k: v for k, v in claims.items() if "email" not in k.lower()}
+          json.dump(claims, open("out/oidc_claims_sigstore.json", "w"), indent=2, sort_keys=True)
+          names = ["GITHUB_REPOSITORY","GITHUB_REPOSITORY_ID","GITHUB_REPOSITORY_OWNER_ID","GITHUB_SHA","GITHUB_REF","GITHUB_WORKFLOW_REF","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_EVENT_NAME","RUNNER_ENVIRONMENT","RUNNER_OS","GITHUB_SERVER_URL","GITHUB_JOB"]
+          json.dump({n: os.environ.get(n) for n in names}, open("out/ci_variable_allowlist.json", "w"), indent=2)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gh-b02
+          path: out/
