@@ -1,0 +1,29 @@
+name: gh-b00-help
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  help:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get cosign and capture help
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir out && cd out
+          TAG=$(gh api repos/sigstore/cosign/releases/latest --jq .tag_name)
+          echo "$TAG" > cosign_tag.txt
+          gh release download "$TAG" -R sigstore/cosign -p cosign-linux-amd64 -p cosign_checksums.txt
+          grep " cosign-linux-amd64$" cosign_checksums.txt | sha256sum -c -
+          chmod +x cosign-linux-amd64
+          ./cosign-linux-amd64 version > cosign_version.txt 2>&1 || true
+          ./cosign-linux-amd64 attest-blob --help > attest-blob-help.txt 2>&1 || true
+          ./cosign-linux-amd64 generate-key-pair --help > generate-key-pair-help.txt 2>&1 || true
+          docker buildx build --help > buildx-build-help.txt 2>&1 || true
+          docker buildx version > buildx-version.txt 2>&1 || true
+          rm cosign-linux-amd64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: help
+          path: out/
