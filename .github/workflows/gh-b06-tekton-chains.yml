@@ -13,9 +13,9 @@ jobs:
         run: |
           set -eu
           mkdir -p out
-          kubectl apply -f https://storage.googleapis.com/tekton-releases/pipeline/previous/v1.19.0/release.yaml
+          kubectl apply -f https://github.com/tektoncd/pipeline/releases/download/v1.19.0/release.yaml
           kubectl wait --for=condition=Available deployment --all -n tekton-pipelines --timeout=240s
-          kubectl apply -f https://storage.googleapis.com/tekton-releases/chains/previous/v0.30.0/release.yaml
+          kubectl apply -f https://github.com/tektoncd/chains/releases/download/v0.30.0/release.yaml
           kubectl wait --for=condition=Available deployment --all -n tekton-chains --timeout=240s
       - name: Configure Chains (cosign key in secret, slsa/v1, x509)
         env:
