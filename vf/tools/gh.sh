@@ -20,6 +20,10 @@ for s in $(jq -r '.[].id' samples/meta.json); do
         [ -n "$sw" ] && rec $s signer_ok gh attestation verify "$art" -b "$b" -R "$repo" --predicate-type "$pred" --signer-workflow "$sw" --format json
         rec $s signer_release gh attestation verify "$art" -b "$b" -R "$repo" --predicate-type "$pred" --signer-workflow "$repo/.github/workflows/release.yml" --format json
         rec $s deny_selfhosted gh attestation verify "$art" -b "$b" -R "$repo" --predicate-type "$pred" --deny-self-hosted-runners --format json
+        rec $s source_ref_main gh attestation verify "$art" -b "$b" -R "$repo" --predicate-type "$pred" --source-ref refs/heads/main --format json
+        [ $s = F2 ] && rec $s source_ref_claimed_v9 gh attestation verify "$art" -b "$b" -R "$repo" --predicate-type "$pred" --source-ref refs/tags/v9.9.9 --format json
+        # no -b: fetch from GitHub's attestation API (only what the API accepted on upload is there)
+        [ -f "$art" ] && rec $s api_fetch gh attestation verify "$art" -R "$repo" --predicate-type "$pred" --format json
       else
         idflag=(--cert-identity "$san"); [ -n "$sanre" ] && idflag=(--cert-identity-regex "$sanre")
         rec $s default gh attestation verify "$art" -b "$b" --owner "${repo%%/*}" --cert-oidc-issuer "$iss" "${idflag[@]}" --predicate-type "$pred" --digest-alg "$alg" --format json

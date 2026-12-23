@@ -5,7 +5,7 @@ rec() {
   local s=$1 l=$2; shift 2
   local d="$OUT/$s"; mkdir -p "$d"
   printf '%q ' "$@" > "$d/$l.cmd"; echo >> "$d/$l.cmd"
-  timeout 300 "$@" > "$d/$l.stdout" 2> "$d/$l.stderr" < /dev/null
+  timeout "${REC_TIMEOUT:-300}" "$@" > "$d/$l.stdout" 2> "$d/$l.stderr" < /dev/null
   local rc=$?
   echo "$rc" > "$d/$l.exit"
   printf '%s\t%s\t%s\n' "$s" "$l" "$rc" >> "$OUT/results.tsv"

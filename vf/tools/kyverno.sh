@@ -1,47 +1,46 @@
 #!/usr/bin/env bash
-# Kyverno CLI v1.20.0, verifyImages attestation policy, applied offline to a Pod manifest (registry access on).
+# Kyverno CLI v1.20.0. v1.20 removed legacy ClusterPolicy verifyImages (first attempt, recorded in run 51274827915);
+# this uses an ImageValidatingPolicy (policies.kyverno.io/v1, schema from kyverno/api imagevalidating_policy.go).
 set -u; source vf/lib.sh; OUT=vfout/kyverno; mkdir -p $OUT
 K=bin/kyverno
-for t in Cosign SigstoreBundle; do
-cat > $OUT/policy-$t.yaml <<EOF
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+cat > $OUT/ivpol.yaml <<'EOF'
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
-  name: slsa-github-builder-$(echo $t | tr A-Z a-z)
+  name: slsa-github-builder
 spec:
-  validationFailureAction: Enforce
-  webhookTimeoutSeconds: 30
-  rules:
-    - name: slsa-provenance
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-      verifyImages:
-        - imageReferences: ["*"]
-          type: $t
-          required: false
-          verifyDigest: false
-          mutateDigest: false
-          attestations:
-            - type: https://slsa.dev/provenance/v1
-              attestors:
-                - entries:
-                    - keyless:
-                        issuer: https://token.actions.githubusercontent.com
-                        subjectRegExp: "^https://github\\\\.com/shubha-achar/slsa-evidence-lab/.*"
-                        rekor:
-                          url: https://rekor.sigstore.dev
-              conditions:
-                - all:
-                    - key: "{{ buildDefinition.buildType }}"
-                      operator: Equals
-                      value: https://actions.github.io/buildtypes/workflow/v1
-                    - key: "{{ runDetails.builder.id }}"
-                      operator: Equals
-                      value: "https://github.com/shubha-achar/slsa-evidence-lab/.github/workflows/*"
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "ghcr.io/shubha-achar/*"
+    - glob: "docker.io/library/*"
+  attestors:
+    - name: gh
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/shubha-achar/slsa-evidence-lab/.*'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  attestations:
+    - name: slsa
+      intoto:
+        type: https://slsa.dev/provenance/v1
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyAttestationSignatures(image, attestations.slsa, [attestors.gh])).all(e, e > 0)
+      message: signed SLSA v1 provenance from a workflow of the lab repo is required
+    - expression: >-
+        images.containers.map(image, extractPayload(image, attestations.slsa).predicate.buildDefinition.buildType == 'https://actions.github.io/buildtypes/workflow/v1'
+          && extractPayload(image, attestations.slsa).predicate.runDetails.builder.id.startsWith('https://github.com/shubha-achar/slsa-evidence-lab/.github/workflows/')).all(e, e)
+      message: provenance must name a GitHub workflow builder of the lab repo
 EOF
-done
 for s in $(jq -r '.[] | select(.kind|test("image")) | .id' samples/meta.json); do
   img=$(m $s image); mkdir -p $OUT/$s
   cat > $OUT/$s/pod.yaml <<EOF
@@ -55,7 +54,6 @@ spec:
     - name: c
       image: $img
 EOF
-  for t in Cosign SigstoreBundle; do
-    rec $s apply_$t $K apply $OUT/policy-$t.yaml --resource $OUT/$s/pod.yaml --registry --detailed-results --remove-color
-  done
+  rec $s ivpol $K apply $OUT/ivpol.yaml --resource $OUT/$s/pod.yaml --registry --remove-color --output-format table --detailed-results
+  rec $s ivpol_explain $K apply $OUT/ivpol.yaml --resource $OUT/$s/pod.yaml --registry --remove-color --explain
 done

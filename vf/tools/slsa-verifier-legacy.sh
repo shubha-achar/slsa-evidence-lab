@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # archived slsa-framework/slsa-verifier v2.7.1. Flags from vfout/help/legacy_*.txt.
 set -u; source vf/lib.sh; OUT=vfout/slsa-verifier-legacy; mkdir -p $OUT
-V=bin/slsa-verifier-legacy
+V=bin/slsa-verifier-legacy; export REC_TIMEOUT=120
 for s in $(jq -r '.[].id' samples/meta.json); do
   kind=$(m $s kind); art=$(m $s art); b=$(m $s bundle); src=$(m $s source_uri); img=$(m $s image)
   case $kind in
