@@ -21,3 +21,10 @@ restore_cc01() {
     printf '%s' "$VF_CC01_BUNDLE_B64" | base64 -d > samples/cc-01/attestation.sigstore.json
   fi
 }
+# claimed_builder FILE : builder.id the statement claims (bundle, DSSE envelope or bare statement)
+claimed_builder() {
+  local t; t=$(mktemp)
+  jq -r '(.dsseEnvelope.payload // .payload // empty)' "$1" 2>/dev/null | base64 -d 2>/dev/null > "$t" || true
+  [ -s "$t" ] || cp "$1" "$t"
+  jq -r '.predicate.runDetails.builder.id // .predicate.builder.id // ""' "$t"; rm -f "$t"
+}

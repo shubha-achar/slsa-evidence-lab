@@ -11,7 +11,10 @@ t = open(sys.argv[1]).read()
 t = t.replace('      include:\n        - "@slsa3"\n', '      include:\n        - "@slsa3"\n      exclude:\n        - attestation_type.pipelinerun_attestation_found\n')
 print(t, end="")
 PY
-export COSIGN_PASSWORD=vf-throwaway
+# run 3: also drop the rule that cannot parse GitHub's resolvedDependencies uri form (git+URL@refs/heads/main)
+sed 's/        - attestation_type.pipelinerun_attestation_found/        - attestation_type.pipelinerun_attestation_found\n        - slsa_source_correlated.expected_source_code_reference/' $OUT/policy-no-tekton-rule.yaml > $OUT/policy-github-shaped.yaml
+# run 2: ec could not decrypt a password-protected cosign key; run 3 uses an empty password
+export COSIGN_PASSWORD=
 mkdir -p /tmp/vsakey && (cd /tmp/vsakey && "$GITHUB_WORKSPACE/bin/cosign" generate-key-pair >/dev/null 2>&1)
 cp /tmp/vsakey/cosign.pub $OUT/vsa-signing-key.pub 2>/dev/null || true
 SHA=$(git rev-parse HEAD)
@@ -23,12 +26,12 @@ for s in $(jq -r '.[].id' samples/meta.json); do
       # the commit the lab images claim (F1-style predicates and attest-build-provenance both record the workflow commit)
       jq -n --arg i "$img" --arg u "https://github.com/shubha-achar/slsa-evidence-lab" --arg r "$SHA" \
         '{components:[{name:"vf", containerImage:$i, source:{git:{url:$u, revision:$r}}}]}' > $OUT/$s/snapshot.json
-      for pol in policy policy-no-tekton-rule; do
+      for pol in policy policy-no-tekton-rule policy-github-shaped; do
         rec $s validate_image_$pol $E validate image --images $OUT/$s/snapshot.json --policy $OUT/$pol.yaml --certificate-oidc-issuer "$iss" \
           --certificate-identity-regexp '^https://github\.com/shubha-achar/slsa-evidence-lab/' --rekor-url https://rekor.sigstore.dev \
           --info --show-successes --output json=$OUT/$s/validate_image_$pol.json --output text
       done
-      rec $s vsa $E validate image --images $OUT/$s/snapshot.json --policy $OUT/policy-no-tekton-rule.yaml --certificate-oidc-issuer "$iss" \
+      rec $s vsa $E validate image --images $OUT/$s/snapshot.json --policy $OUT/policy-github-shaped.yaml --certificate-oidc-issuer "$iss" \
         --certificate-identity-regexp '^https://github\.com/shubha-achar/slsa-evidence-lab/' --rekor-url https://rekor.sigstore.dev \
         --output json=$OUT/$s/vsa_run.json --vsa --vsa-signing-key /tmp/vsakey/cosign.key --vsa-expiration 0 --vsa-upload local@$OUT/$s/vsa \
         --attestation-output-dir $OUT/$s/vsa_out ;;
@@ -37,6 +40,6 @@ for s in $(jq -r '.[].id' samples/meta.json); do
       jq -r '(.dsseEnvelope.payload // .payload // empty)' "$b" | base64 -d 2>/dev/null > /tmp/st.json || true
       [ -s /tmp/st.json ] || cp "$b" /tmp/st.json
       jq '{attestations:[{statement:.}]}' /tmp/st.json > $OUT/$s/input.json
-      rec $s validate_input_claims_only $E validate input $OUT/$s/input.json --policy $OUT/policy-no-tekton-rule.yaml --info --show-successes --output json=$OUT/$s/validate_input.json --output text ;;
+      rec $s validate_input_claims_only $E validate input $OUT/$s/input.json --policy $OUT/policy-github-shaped.yaml --info --show-successes --output json=$OUT/$s/validate_input.json --output text ;;
   esac
 done
