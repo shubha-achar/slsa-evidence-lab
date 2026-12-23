@@ -1,0 +1,62 @@
+name: s1-keyed-interop
+# Spike S1 oracle: cosign verifies a DigiCert-L1-shaped bundle (key hint +
+# DigiCert RFC 3161 token, no tlog) and produces a key-registration proof with a
+# custom predicate type. Inputs in s1/ are public material only.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get cosign (latest release, checksum verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p out tools
+          TAG=$(gh api repos/sigstore/cosign/releases/latest --jq .tag_name)
+          echo "$TAG" > out/cosign_tag.txt
+          (cd tools && gh release download "$TAG" -R sigstore/cosign -p cosign-linux-amd64 -p cosign_checksums.txt && grep " cosign-linux-amd64$" cosign_checksums.txt | tee ../out/cosign_checksum_line.txt | sha256sum -c - | tee ../out/cosign_checksum_result.txt && chmod +x cosign-linux-amd64)
+          tools/cosign-linux-amd64 version > out/cosign_version.txt 2>&1 || true
+          tools/cosign-linux-amd64 verify-blob-attestation --help > out/verify-blob-attestation-help.txt 2>&1 || true
+          tools/cosign-linux-amd64 attest-blob --help > out/attest-blob-help.txt 2>&1 || true
+      - name: Case 6 - verify our DigiCert-L1-shaped bundle
+        run: |
+          set -u
+          C=tools/cosign-linux-amd64
+          run() { name=$1; shift; echo "\$ cosign $*" > out/verify_$name.txt; "$C" "$@" >> out/verify_$name.txt 2>&1; echo "exit=$?" >> out/verify_$name.txt; tail -n 3 out/verify_$name.txt; }
+          run A_chain_type   verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
+          run B_trustedroot  verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
+          run C_chain_notype verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt s1/artifact.txt
+          run D_no_ignore_tlog verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
+          run E_no_tsa_flags verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --type slsaprovenance1 s1/artifact.txt
+          printf 'tampered\n' > out/tampered.txt
+          run N1_wrong_blob  verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 out/tampered.txt
+          mkdir -p wk && (cd wk && COSIGN_PASSWORD=x ../$C generate-key-pair >/dev/null 2>&1)
+          run N2_wrong_key   verify-blob-attestation --key wk/cosign.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
+          rm -rf wk
+      - name: Case 5 - proof of possession with an ephemeral key
+        run: |
+          set -u
+          C=tools/cosign-linux-amd64
+          mkdir -p out/pop keys
+          export COSIGN_PASSWORD=$(head -c 24 /dev/urandom | base64)
+          (cd keys && ../$C generate-key-pair > ../out/pop/generate_key_log.txt 2>&1)
+          cp keys/cosign.pub out/pop/pop.pub
+          NONCE=$(head -c 16 /dev/urandom | xxd -p)
+          printf '%s' "$NONCE" > out/pop/nonce.txt
+          printf '{"account_id":"acct-spike-s1","key_id":"spike","nonce":"%s","expires_at":"%s"}\n' "$NONCE" "$(date -u -d '+10 min' +%Y-%m-%dT%H:%M:%SZ)" > out/pop/challenge.json
+          echo "\$ cosign attest-blob --key keys/cosign.key --type https://digicert.com/slsa/key-registration/v1 --predicate challenge.json --bundle proof.sigstore.json --yes nonce.txt" > out/pop/attest_default.txt
+          $C attest-blob --key keys/cosign.key --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_default.txt 2>&1; echo "exit=$?" >> out/pop/attest_default.txt
+          echo "\$ cosign attest-blob ... --tlog-upload=false" > out/pop/attest_notlog.txt
+          $C attest-blob --key keys/cosign.key --tlog-upload=false --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof-notlog.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_notlog.txt 2>&1; echo "exit=$?" >> out/pop/attest_notlog.txt
+          rm -rf keys
+          echo "\$ cosign verify-blob-attestation --key pop.pub --bundle proof.sigstore.json --type https://digicert.com/slsa/key-registration/v1 nonce.txt" > out/pop/verify_default.txt
+          $C verify-blob-attestation --key out/pop/pop.pub --bundle out/pop/proof.sigstore.json --type https://digicert.com/slsa/key-registration/v1 out/pop/nonce.txt >> out/pop/verify_default.txt 2>&1; echo "exit=$?" >> out/pop/verify_default.txt
+          cat out/pop/*.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: s1-oracle
+          path: out/
