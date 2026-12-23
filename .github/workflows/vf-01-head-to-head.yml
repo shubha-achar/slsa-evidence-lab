@@ -1,0 +1,166 @@
+name: vf-01-head-to-head
+# Evidence-lab head-to-head: the same samples through other verifiers / policy engines.
+# Forged samples are made here on purpose (a job step writes a GitHub-shaped predicate and signs it).
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  IMG: ghcr.io/shubha-achar/slsa-evidence-lab-vf
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cosign (sha256 pinned)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash vf/install.sh cosign
+      - name: Write forged predicates and the "differently built" artifacts
+        run: |
+          set -eu
+          python3 vf/prep.py predicates
+          for f in f1a f1b f2; do printf 'FORGED %s: produced by an ad-hoc job step, not by the build the provenance claims. run=%s\n' "$f" "$GITHUB_RUN_ID" > forged/$f.txt; done
+          sha256sum forged/*.txt | tee forged/SHA256SUMS
+      - name: F1a - GitHub-exact predicate, signed through actions/attest (generic)
+        id: f1a
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f1a.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-consistent.json
+      - name: F2 - GitHub-shaped predicate claiming release.yml@v9.9.9, signed through actions/attest
+        id: f2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f2.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-inconsistent.json
+      - name: Keep F1a/F2 bundles; F1b - same predicate via cosign attest-blob keyless
+        run: |
+          set -eu
+          cp "${{ steps.f1a.outputs.bundle-path }}" forged/f1a.sigstore.json
+          cp "${{ steps.f2.outputs.bundle-path }}" forged/f2.sigstore.json
+          bin/cosign attest-blob --predicate forged/pred-consistent.json --type slsaprovenance1 --bundle forged/f1b.sigstore.json --yes forged/f1b.txt > forged/f1b_cosign.log 2>&1
+          bin/cosign attest --help > forged/cosign_attest_help.txt 2>&1 || true
+          bin/cosign sign --help > forged/cosign_sign_help.txt 2>&1 || true
+      - name: Build and push two tiny images (native, forged)
+        id: img
+        run: |
+          set -eu
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          mkdir -p samples
+          for v in native forged; do
+            mkdir -p ctx-$v; printf 'vf image %s run=%s\n' $v "$GITHUB_RUN_ID" > ctx-$v/f.txt
+            printf 'FROM scratch\nCOPY f.txt /f.txt\n' > ctx-$v/Dockerfile
+            docker buildx build --provenance=false --sbom=false --push -t "$IMG:$v-$GITHUB_RUN_ID" --metadata-file meta-$v.json ctx-$v
+          done
+          N=$(jq -r '."containerimage.digest"' meta-native.json); F=$(jq -r '."containerimage.digest"' meta-forged.json)
+          echo "$IMG" > samples/image.txt
+          jq -n --arg n "$N" --arg f "$F" '{native:$n, forged:$f}' > samples/images.json
+          echo "native=$N" >> "$GITHUB_OUTPUT"; echo "forged=$F" >> "$GITHUB_OUTPUT"
+      - name: I1 - genuine attest-build-provenance on the native image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMG }}
+          subject-digest: ${{ steps.img.outputs.native }}
+          push-to-registry: true
+      - name: I2 - forged GitHub-exact predicate on the forged image via actions/attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMG }}
+          subject-digest: ${{ steps.img.outputs.forged }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-consistent.json
+          push-to-registry: true
+      - name: cosign sign both images, cosign attest the forged one (keyless)
+        run: |
+          set -u
+          bin/cosign sign --yes "$IMG@${{ steps.img.outputs.native }}" > forged/cosign_sign_native.log 2>&1; echo "sign native exit=$?"
+          bin/cosign sign --yes "$IMG@${{ steps.img.outputs.forged }}" > forged/cosign_sign_forged.log 2>&1; echo "sign forged exit=$?"
+          bin/cosign attest --yes --type slsaprovenance1 --predicate forged/pred-consistent.json "$IMG@${{ steps.img.outputs.forged }}" > forged/cosign_attest_forged.log 2>&1; echo "attest forged exit=$?"
+      - name: Assemble public samples (lab copies + re-fetched from public sources)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cp -r vf/samples/* samples/
+          mkdir -p samples/cli-cli samples/np-01 samples/db-01 samples/I1 samples/I2
+          (cd samples/cli-cli && gh release download v2.107.0 -R cli/cli -p gh_2.107.0_linux_amd64.tar.gz && gh attestation download gh_2.107.0_linux_amd64.tar.gz -R cli/cli)
+          curl -fsSL https://registry.npmjs.org/-/npm/v1/attestations/html-validate@11.30.0 -o samples/np-01/attestations.json
+          curl -fsSL https://registry.npmjs.org/html-validate/-/html-validate-11.30.0.tgz -o samples/np-01/html-validate-11.30.0.tgz
+          docker buildx imagetools inspect docker.io/library/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e --format '{{ json (index .Provenance "linux/amd64").SLSA }}' > samples/db-01/provenance_predicate.json || echo "imagetools failed" > samples/db-01/error.txt
+          jq '{_type:"https://in-toto.io/Statement/v0.1", predicateType:"https://slsa.dev/provenance/v0.2", subject:[{name:"pkg:docker/alpine?platform=linux/amd64", digest:{sha256:"4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1"}}], predicate:.}' samples/db-01/provenance_predicate.json > samples/db-01/provenance.json || true
+          (cd samples/I1 && gh attestation download "oci://$IMG@${{ steps.img.outputs.native }}" -R "$GITHUB_REPOSITORY") || true
+          (cd samples/I2 && gh attestation download "oci://$IMG@${{ steps.img.outputs.forged }}" -R "$GITHUB_REPOSITORY") || true
+          python3 vf/prep.py extract
+          python3 vf/prep.py meta
+          rm -f samples/cc-01/attestation.sigstore.json
+          ls -laR samples forged | head -100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: samples
+          path: |
+            samples/
+            forged/
+            !samples/cli-cli/*.tar.gz
+            !samples/np-01/*.tgz
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tool: gh, install: "" }
+          - { tool: cosign, install: "cosign" }
+          - { tool: slsa-verifier-legacy, install: "slsa-verifier-legacy" }
+          - { tool: slsa-verifier-new, install: "slsa-verifier-new" }
+          - { tool: ampel, install: "ampel" }
+          - { tool: ec, install: "ec cosign" }
+          - { tool: kyverno, install: "kyverno" }
+          - { tool: witness, install: "witness" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: samples
+          path: .
+      - name: Re-fetch large public inputs, restore cc-01 bundle from secret
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VF_CC01_BUNDLE_B64: ${{ secrets.VF_CC01_BUNDLE_B64 }}
+        run: |
+          set -eu
+          (cd samples/cli-cli && gh release download v2.107.0 -R cli/cli -p gh_2.107.0_linux_amd64.tar.gz --clobber)
+          curl -fsSL https://registry.npmjs.org/html-validate/-/html-validate-11.30.0.tgz -o samples/np-01/html-validate-11.30.0.tgz
+          source vf/lib.sh; restore_cc01
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Install ${{ matrix.tool }} (sha256 pinned)
+        if: matrix.install != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash vf/install.sh ${{ matrix.install }}
+      - name: Run ${{ matrix.tool }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p vfout
+          cp samples/meta.json vfout/meta.json
+          bash vf/tools/${{ matrix.tool }}.sh
+          rm -f samples/cc-01/attestation.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: out-${{ matrix.tool }}
+          path: vfout/
+          retention-days: 3

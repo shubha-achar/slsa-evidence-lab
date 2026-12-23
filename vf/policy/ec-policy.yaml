@@ -1,0 +1,19 @@
+# Conforma (Enterprise Contract) policy: release policy, @slsa3 collection, pinned to conforma/policy main
+# as of 2026-12-23. allowed_builder_ids set to what a GitHub user would trust.
+name: vf-slsa3
+description: SLSA3 collection of the Conforma release policy, with GitHub builder ids allowed
+sources:
+  - name: release
+    policy:
+      - github.com/conforma/policy//policy/lib?ref=3d8a3ca40605c25195dccf56156cf7286d04f106
+      - github.com/conforma/policy//policy/release?ref=3d8a3ca40605c25195dccf56156cf7286d04f106
+    data:
+      - github.com/conforma/policy//example/data?ref=3d8a3ca40605c25195dccf56156cf7286d04f106
+    ruleData:
+      allowed_builder_ids:
+        - https://tekton.dev/chains/v2
+        - https://github.com/shubha-achar/slsa-evidence-lab/.github/workflows/vf-01-head-to-head.yml@refs/heads/main
+        - https://github.com/actions/runner/github-hosted
+    config:
+      include:
+        - "@slsa3"
