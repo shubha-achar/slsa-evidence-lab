@@ -144,6 +144,7 @@ jobs:
           (cd samples/I2 && gh attestation download "oci://$IMG@${{ steps.img.outputs.forged }}" -R "$GITHUB_REPOSITORY") || true
           python3 vf/prep.py extract
           python3 vf/prep.py meta
+          for x in samples/*/*:*.jsonl; do [ -e "$x" ] && mv "$x" "$(dirname "$x")/$(basename "$x" | tr ':' '_')"; done
           rm -f samples/cc-01/attestation.sigstore.json
           ls -laR samples forged | head -100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
