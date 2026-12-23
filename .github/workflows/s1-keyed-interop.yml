@@ -67,7 +67,8 @@ jobs:
           # no-Rekor variant: public signing config without rekorTlogUrls (as cosign's own error suggests)
           curl -sSfL https://raw.githubusercontent.com/sigstore/root-signing/refs/heads/main/targets/signing_config.v0.2.json | jq 'del(.rekorTlogUrls)' > out/pop/signing_config_notlog.json
           echo "\$ cosign attest-blob --key keys/cosign.key --signing-config signing_config_notlog.json --type https://digicert.com/slsa/key-registration/v1 --predicate challenge.json --bundle proof-notlog.sigstore.json --yes nonce.txt" > out/pop/attest_notlog.txt
-          $C attest-blob --key keys/cosign.key --signing-config out/pop/signing_config_notlog.json --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof-notlog.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_notlog.txt 2>&1; echo "exit=$?" >> out/pop/attest_notlog.txt          rm -rf keys
+          $C attest-blob --key keys/cosign.key --signing-config out/pop/signing_config_notlog.json --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof-notlog.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_notlog.txt 2>&1; echo "exit=$?" >> out/pop/attest_notlog.txt
+          rm -rf keys
           echo "\$ cosign verify-blob-attestation --key pop.pub --bundle proof.sigstore.json --type https://digicert.com/slsa/key-registration/v1 nonce.txt" > out/pop/verify_default.txt
           $C verify-blob-attestation --key out/pop/pop.pub --bundle out/pop/proof.sigstore.json --type https://digicert.com/slsa/key-registration/v1 out/pop/nonce.txt >> out/pop/verify_default.txt 2>&1; echo "exit=$?" >> out/pop/verify_default.txt
           echo "\$ cosign verify-blob-attestation --rekor-threshold=0 --timestamp-threshold=1 --key pop.pub --bundle proof-notlog.sigstore.json --type https://digicert.com/slsa/key-registration/v1 nonce.txt" > out/pop/verify_notlog.txt
