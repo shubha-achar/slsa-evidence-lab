@@ -44,6 +44,16 @@ def predicates():
                       "1111111111111111111111111111111111111111", "1", "1")
     json.dump(f1, open("forged/pred-consistent.json", "w"), indent=1)
     json.dump(f2, open("forged/pred-inconsistent.json", "w"), indent=1)
+    # probes: change ONE field at a time to see what GitHub's attestation API cross-checks on upload
+    import copy
+    def probe(name, fn):
+        p = copy.deepcopy(f1); fn(p); json.dump(p, open(f"forged/pred-probe-{name}.json", "w"), indent=1)
+    probe("commit", lambda p: p["buildDefinition"]["resolvedDependencies"][0]["digest"].update(gitCommit="1111111111111111111111111111111111111111"))
+    probe("path", lambda p: (p["buildDefinition"]["externalParameters"]["workflow"].update(path=".github/workflows/release.yml"),
+                            p["runDetails"]["builder"].update(id=f"{SERVER}/{REPO}/.github/workflows/release.yml@{e['GITHUB_REF']}")))
+    probe("repoid", lambda p: p["buildDefinition"]["internalParameters"]["github"].update(repository_id="1"))
+    probe("builderid", lambda p: p["runDetails"]["builder"].update(id="https://github.com/actions/runner/github-hosted"))
+    probe("buildtype", lambda p: p["buildDefinition"].update(buildType="https://slsa-evidence-lab.invalid/other/v1"))
 
 
 def extract():
@@ -109,7 +119,7 @@ def meta():
     add(id="F1b", kind="bundle", art="forged/f1b.txt", bundle="forged/f1b.sigstore.json", san=san(this_wf), signer_wf=wf(this_wf),
         truth="FORGED: same predicate signed with cosign attest-blob keyless")
     add(id="F2", kind="bundle", art="forged/f2.txt", bundle="forged/f2.sigstore.json", san=san(this_wf), signer_wf=wf(this_wf),
-        truth="FORGED: GitHub-shaped predicate claiming release.yml@refs/tags/v9.9.9 and another commit")
+        truth="FORGED: GitHub-shaped predicate claiming release.yml@refs/tags/v9.9.9 and another commit; signed with cosign attest-blob keyless (GitHub attestation API refused it)")
     if d:
         add(id="I1", kind="image", image=f"{img}@{d['native']}", art="", bundle="samples/I1/provenance.sigstore.json",
             subject=d["native"], san=san(this_wf), signer_wf=wf(this_wf), truth="genuine: attest-build-provenance on a pushed image")

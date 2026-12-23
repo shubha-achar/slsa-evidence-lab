@@ -33,19 +33,64 @@ jobs:
           subject-path: forged/f1a.txt
           predicate-type: https://slsa.dev/provenance/v1
           predicate-path: forged/pred-consistent.json
-      - name: F2 - GitHub-shaped predicate claiming release.yml@v9.9.9, signed through actions/attest
+      - name: API probe (ref+commit+path) - F2 predicate through actions/attest
         id: f2
+        continue-on-error: true
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: forged/f2.txt
           predicate-type: https://slsa.dev/provenance/v1
           predicate-path: forged/pred-inconsistent.json
-      - name: Keep F1a/F2 bundles; F1b - same predicate via cosign attest-blob keyless
+
+      - name: API probe (commit) - one field changed, upload through actions/attest
+        id: probe_commit
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f2.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-probe-commit.json
+      - name: API probe (path) - one field changed, upload through actions/attest
+        id: probe_path
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f2.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-probe-path.json
+      - name: API probe (repoid) - one field changed, upload through actions/attest
+        id: probe_repoid
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f2.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-probe-repoid.json
+      - name: API probe (builderid) - one field changed, upload through actions/attest
+        id: probe_builderid
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f2.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-probe-builderid.json
+      - name: API probe (buildtype) - one field changed, upload through actions/attest
+        id: probe_buildtype
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: forged/f2.txt
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: forged/pred-probe-buildtype.json
+      - name: Record API probe outcomes; F1b and F2 via cosign attest-blob keyless
         run: |
           set -eu
+          jq -n --arg f2 "${{ steps.f2.outcome }}" --arg c "${{ steps.probe_commit.outcome }}" --arg p "${{ steps.probe_path.outcome }}" \
+            --arg r "${{ steps.probe_repoid.outcome }}" --arg b "${{ steps.probe_builderid.outcome }}" --arg t "${{ steps.probe_buildtype.outcome }}" \
+            '{ref_commit_path_F2:$f2, commit_only:$c, workflow_path_and_builderid:$p, repository_id_only:$r, builderid_only:$b, buildtype_only:$t}' | tee forged/github_api_probe.json
           cp "${{ steps.f1a.outputs.bundle-path }}" forged/f1a.sigstore.json
-          cp "${{ steps.f2.outputs.bundle-path }}" forged/f2.sigstore.json
           bin/cosign attest-blob --predicate forged/pred-consistent.json --type slsaprovenance1 --bundle forged/f1b.sigstore.json --yes forged/f1b.txt > forged/f1b_cosign.log 2>&1
+          bin/cosign attest-blob --predicate forged/pred-inconsistent.json --type slsaprovenance1 --bundle forged/f2.sigstore.json --yes forged/f2.txt > forged/f2_cosign.log 2>&1
           bin/cosign attest --help > forged/cosign_attest_help.txt 2>&1 || true
           bin/cosign sign --help > forged/cosign_sign_help.txt 2>&1 || true
       - name: Build and push two tiny images (native, forged)
