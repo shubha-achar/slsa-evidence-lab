@@ -1,0 +1,59 @@
+name: vf-00-help
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  help:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned tools (sha256 checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash vf/install.sh cosign slsa-verifier-legacy slsa-verifier-new ampel ec kyverno witness guac
+      - name: Capture versions and help
+        run: |
+          set -u
+          mkdir -p vfout/help
+          h() { local name=$1; shift; "$@" > "vfout/help/$name.txt" 2>&1; echo "exit=$?" >> "vfout/help/$name.txt"; }
+          h cosign_version bin/cosign version
+          h cosign_verify-blob-attestation bin/cosign verify-blob-attestation --help
+          h cosign_verify-attestation bin/cosign verify-attestation --help
+          h legacy_version bin/slsa-verifier-legacy version
+          h legacy_root bin/slsa-verifier-legacy --help
+          h legacy_verify-artifact bin/slsa-verifier-legacy verify-artifact --help
+          h legacy_verify-image bin/slsa-verifier-legacy verify-image --help
+          h legacy_verify-npm-package bin/slsa-verifier-legacy verify-npm-package --help
+          h legacy_verify-github-attestation bin/slsa-verifier-legacy verify-github-attestation --help
+          h new_version bin/slsa-verifier-new version
+          h new_root bin/slsa-verifier-new --help
+          h new_build bin/slsa-verifier-new build --help
+          h new_vsa bin/slsa-verifier-new vsa --help
+          h new_source bin/slsa-verifier-new source --help
+          h ampel_version bin/ampel version
+          h ampel_root bin/ampel --help
+          h ampel_verify bin/ampel verify --help
+          h ec_version bin/ec version
+          h ec_root bin/ec --help
+          h ec_validate bin/ec validate --help
+          h ec_validate_image bin/ec validate image --help
+          h ec_validate_input bin/ec validate input --help
+          h kyverno_version bin/kyverno version
+          h kyverno_root bin/kyverno --help
+          h kyverno_apply bin/kyverno apply --help
+          h kyverno_test bin/kyverno test --help
+          h witness_version bin/witness version
+          h witness_verify bin/witness verify --help
+          h guacone_root bin/guacone --help
+          h guacone_collect bin/guacone collect --help
+          h guacone_collect_files bin/guacone collect files --help
+          h gh_version gh --version
+          h gh_attestation_verify gh attestation verify --help
+          h gh_attestation_download gh attestation download --help
+          for c in $(bin/ampel --help 2>/dev/null | awk '/Available Commands/{f=1;next} /^$/{f=0} f{print $1}'); do h "ampel_$c" bin/ampel "$c" --help; done
+          for c in $(bin/slsa-verifier-new --help 2>/dev/null | awk '/Available Commands/{f=1;next} /^$/{f=0} f{print $1}'); do h "new_$c" bin/slsa-verifier-new "$c" --help; done
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vf-help
+          path: vfout/
