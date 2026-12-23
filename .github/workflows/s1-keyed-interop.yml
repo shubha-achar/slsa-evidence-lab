@@ -24,7 +24,7 @@ jobs:
           tools/cosign-linux-amd64 attest-blob --help > out/attest-blob-help.txt 2>&1 || true
       - name: Case 6 - verify our DigiCert-L1-shaped bundle
         run: |
-          set -u
+          set +e -u
           C=tools/cosign-linux-amd64
           run() { name=$1; shift; echo "\$ cosign $*" > out/verify_$name.txt; "$C" "$@" >> out/verify_$name.txt 2>&1; echo "exit=$?" >> out/verify_$name.txt; tail -n 3 out/verify_$name.txt; }
           run A_chain_type   verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
@@ -39,7 +39,7 @@ jobs:
           rm -rf wk
       - name: Case 5 - proof of possession with an ephemeral key
         run: |
-          set -u
+          set +e -u
           C=tools/cosign-linux-amd64
           mkdir -p out/pop keys
           export COSIGN_PASSWORD=$(head -c 24 /dev/urandom | base64)
