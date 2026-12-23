@@ -17,7 +17,8 @@ sed 's/        - attestation_type.pipelinerun_attestation_found/        - attest
 export COSIGN_PASSWORD=
 mkdir -p /tmp/vsakey && (cd /tmp/vsakey && "$GITHUB_WORKSPACE/bin/cosign" generate-key-pair >/dev/null 2>&1)
 cp /tmp/vsakey/cosign.pub $OUT/vsa-signing-key.pub 2>/dev/null || true
-SHA=$(git rev-parse HEAD)
+# the commit the images were built from = the commit attest-build-provenance recorded for I1 (the prepare run)
+SHA=$(jq -r .dsseEnvelope.payload samples/I1/provenance.sigstore.json | base64 -d | jq -r ".predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit")
 for s in $(jq -r '.[].id' samples/meta.json); do
   kind=$(m $s kind); img=$(m $s image); iss=$(m $s issuer); b=$(m $s bundle)
   mkdir -p $OUT/$s

@@ -1,0 +1,64 @@
+name: vf-01b-rerun-tool
+# Re-run one verifier on the samples of an earlier vf-01 run (same forged samples, same images).
+on:
+  workflow_dispatch:
+    inputs:
+      samples_run_id:
+        description: vf-01 run id whose "samples" artifact to use
+        required: true
+      tool:
+        description: tool script under vf/tools
+        required: true
+      install:
+        description: vf/install.sh arguments
+        default: ""
+permissions:
+  contents: read
+  packages: read
+  attestations: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: samples
+          path: .
+          run-id: ${{ inputs.samples_run_id }}
+          github-token: ${{ github.token }}
+      - name: Re-fetch large public inputs, restore cc-01 bundle from secret
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VF_CC01_BUNDLE_B64: ${{ secrets.VF_CC01_BUNDLE_B64 }}
+        run: |
+          set -eu
+          (cd samples/cli-cli && gh release download v2.107.0 -R cli/cli -p gh_2.107.0_linux_amd64.tar.gz --clobber)
+          curl -fsSL https://registry.npmjs.org/html-validate/-/html-validate-11.30.0.tgz -o samples/np-01/html-validate-11.30.0.tgz
+          source vf/lib.sh; restore_cc01
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Install (sha256 pinned)
+        if: inputs.install != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash vf/install.sh ${{ inputs.install }}
+      - name: Run ${{ inputs.tool }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOL: ${{ inputs.tool }}
+        run: |
+          mkdir -p vfout
+          cp samples/meta.json vfout/meta.json
+          echo "samples from run ${{ inputs.samples_run_id }}" > vfout/samples_run.txt
+          bash "vf/tools/$TOOL.sh"
+          rm -f samples/cc-01/attestation.sigstore.json
+          # artifact names may not contain ':' (ec writes sha256:<digest> file names)
+          find vfout -depth -name '*:*' -execdir bash -c 'mv "$1" "${1//:/_}"' _ {} \;
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: out-${{ inputs.tool }}
+          path: vfout/
+          retention-days: 3
