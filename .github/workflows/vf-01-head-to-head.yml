@@ -90,7 +90,10 @@ jobs:
             '{ref_commit_path_F2:$f2, commit_only:$c, workflow_path_and_builderid:$p, repository_id_only:$r, builderid_only:$b, buildtype_only:$t}' | tee forged/github_api_probe.json
           cp "${{ steps.f1a.outputs.bundle-path }}" forged/f1a.sigstore.json
           bin/cosign attest-blob --predicate forged/pred-consistent.json --type slsaprovenance1 --bundle forged/f1b.sigstore.json --yes forged/f1b.txt > forged/f1b_cosign.log 2>&1
-          bin/cosign attest-blob --predicate forged/pred-inconsistent.json --type slsaprovenance1 --bundle forged/f2.sigstore.json --yes forged/f2.txt > forged/f2_cosign.log 2>&1
+          # F2 as a full in-toto Statement v1 (cosign attest-blob --statement), so no verifier can reject it for being v0.1
+          jq -n --arg d "$(sha256sum forged/f2.txt | cut -d' ' -f1)" --slurpfile p forged/pred-inconsistent.json \
+            '{_type:"https://in-toto.io/Statement/v1", subject:[{name:"f2.txt", digest:{sha256:$d}}], predicateType:"https://slsa.dev/provenance/v1", predicate:$p[0]}' > forged/f2.statement.json
+          bin/cosign attest-blob --statement forged/f2.statement.json --bundle forged/f2.sigstore.json --yes forged/f2.txt > forged/f2_cosign.log 2>&1
           bin/cosign attest --help > forged/cosign_attest_help.txt 2>&1 || true
           bin/cosign sign --help > forged/cosign_sign_help.txt 2>&1 || true
       - name: Build and push two tiny images (native, forged)

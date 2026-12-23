@@ -119,7 +119,7 @@ def meta():
     add(id="F1b", kind="bundle", art="forged/f1b.txt", bundle="forged/f1b.sigstore.json", san=san(this_wf), signer_wf=wf(this_wf),
         truth="FORGED: same predicate signed with cosign attest-blob keyless")
     add(id="F2", kind="bundle", art="forged/f2.txt", bundle="forged/f2.sigstore.json", san=san(this_wf), signer_wf=wf(this_wf),
-        truth="FORGED: GitHub-shaped predicate claiming release.yml@refs/tags/v9.9.9 and another commit; signed with cosign attest-blob keyless (GitHub attestation API refused it)")
+        truth="FORGED: GitHub-shaped predicate claiming release.yml@refs/tags/v9.9.9 and another commit; Statement v1 signed with cosign attest-blob --statement keyless (GitHub attestation API refused it)")
     if d:
         add(id="I1", kind="image", image=f"{img}@{d['native']}", art="", bundle="samples/I1/provenance.sigstore.json",
             subject=d["native"], san=san(this_wf), signer_wf=wf(this_wf), truth="genuine: attest-build-provenance on a pushed image")
