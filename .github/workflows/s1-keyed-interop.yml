@@ -27,16 +27,30 @@ jobs:
           set +e -u
           C=tools/cosign-linux-amd64
           run() { name=$1; shift; echo "\$ cosign $*" > out/verify_$name.txt; "$C" "$@" >> out/verify_$name.txt 2>&1; echo "exit=$?" >> out/verify_$name.txt; tail -n 3 out/verify_$name.txt; }
-          run A_chain_type   verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
-          run B_trustedroot  verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
-          run C_chain_notype verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt s1/artifact.txt
-          run D_no_ignore_tlog verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
-          run E_no_tsa_flags verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --type slsaprovenance1 s1/artifact.txt
+          # cosign v3 flags (no deprecated ones): DigiCert TSA in a trusted root, no Rekor, 1 token required
+          V="verify-blob-attestation --rekor-threshold=0 --timestamp-threshold=1"
+          run A_trustedroot_threshold $V --key s1/l1.pub --bundle s1/bundle.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
+          run B_trustedroot_deprecated_flags verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
+          run C_hld_8_5_command verify-blob-attestation --key s1/l1.pub --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --bundle s1/bundle.sigstore.json s1/artifact.txt
+          run D_no_type $V --key s1/l1.pub --bundle s1/bundle.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json s1/artifact.txt
+          run E_no_timestamp_requirement verify-blob-attestation --rekor-threshold=0 --key s1/l1.pub --bundle s1/bundle.sigstore.json --type slsaprovenance1 s1/artifact.txt
           printf 'tampered\n' > out/tampered.txt
-          run N1_wrong_blob  verify-blob-attestation --key s1/l1.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 out/tampered.txt
+          run N1_wrong_blob $V --key s1/l1.pub --bundle s1/bundle.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 out/tampered.txt
           mkdir -p wk && (cd wk && COSIGN_PASSWORD=x ../$C generate-key-pair >/dev/null 2>&1)
-          run N2_wrong_key   verify-blob-attestation --key wk/cosign.pub --bundle s1/bundle.sigstore.json --insecure-ignore-tlog --use-signed-timestamps --timestamp-certificate-chain s1/digicert-tsa-chain.crt --type slsaprovenance1 s1/artifact.txt
+          run N2_wrong_key $V --key wk/cosign.pub --bundle s1/bundle.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
           rm -rf wk
+          run N3_tsa_not_in_trust $V --key s1/l1.pub --bundle s1/bundle.sigstore.json --trusted-root s1/sigstore-public-good.json --type slsaprovenance1 s1/artifact.txt
+          python3 - <<'PY'
+          import json, base64
+          b = json.load(open("s1/bundle.sigstore.json"))
+          t = bytearray(base64.b64decode(b["verificationMaterial"]["timestampVerificationData"]["rfc3161Timestamps"][0]["signedTimestamp"]))
+          t[-10] ^= 0xFF
+          b["verificationMaterial"]["timestampVerificationData"]["rfc3161Timestamps"][0]["signedTimestamp"] = base64.b64encode(bytes(t)).decode()
+          json.dump(b, open("out/bundle_corrupt_token.sigstore.json", "w"))
+          PY
+          run N4_corrupt_token_threshold1 $V --key s1/l1.pub --bundle out/bundle_corrupt_token.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
+          run N5_corrupt_token_threshold0 verify-blob-attestation --rekor-threshold=0 --key s1/l1.pub --bundle out/bundle_corrupt_token.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json --type slsaprovenance1 s1/artifact.txt
+          run N6_wrong_type $V --key s1/l1.pub --bundle s1/bundle.sigstore.json --trusted-root s1/trusted_root_digicert_tsa.json --type https://digicert.com/slsa/key-registration/v1 s1/artifact.txt
       - name: Case 5 - proof of possession with an ephemeral key
         run: |
           set +e -u
@@ -50,11 +64,14 @@ jobs:
           printf '{"account_id":"acct-spike-s1","key_id":"spike","nonce":"%s","expires_at":"%s"}\n' "$NONCE" "$(date -u -d '+10 min' +%Y-%m-%dT%H:%M:%SZ)" > out/pop/challenge.json
           echo "\$ cosign attest-blob --key keys/cosign.key --type https://digicert.com/slsa/key-registration/v1 --predicate challenge.json --bundle proof.sigstore.json --yes nonce.txt" > out/pop/attest_default.txt
           $C attest-blob --key keys/cosign.key --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_default.txt 2>&1; echo "exit=$?" >> out/pop/attest_default.txt
-          echo "\$ cosign attest-blob ... --tlog-upload=false" > out/pop/attest_notlog.txt
-          $C attest-blob --key keys/cosign.key --tlog-upload=false --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof-notlog.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_notlog.txt 2>&1; echo "exit=$?" >> out/pop/attest_notlog.txt
-          rm -rf keys
+          # no-Rekor variant: public signing config without rekorTlogUrls (as cosign's own error suggests)
+          curl -sSfL https://raw.githubusercontent.com/sigstore/root-signing/refs/heads/main/targets/signing_config.v0.2.json | jq 'del(.rekorTlogUrls)' > out/pop/signing_config_notlog.json
+          echo "\$ cosign attest-blob --key keys/cosign.key --signing-config signing_config_notlog.json --type https://digicert.com/slsa/key-registration/v1 --predicate challenge.json --bundle proof-notlog.sigstore.json --yes nonce.txt" > out/pop/attest_notlog.txt
+          $C attest-blob --key keys/cosign.key --signing-config out/pop/signing_config_notlog.json --type https://digicert.com/slsa/key-registration/v1 --predicate out/pop/challenge.json --bundle out/pop/proof-notlog.sigstore.json --yes out/pop/nonce.txt >> out/pop/attest_notlog.txt 2>&1; echo "exit=$?" >> out/pop/attest_notlog.txt          rm -rf keys
           echo "\$ cosign verify-blob-attestation --key pop.pub --bundle proof.sigstore.json --type https://digicert.com/slsa/key-registration/v1 nonce.txt" > out/pop/verify_default.txt
           $C verify-blob-attestation --key out/pop/pop.pub --bundle out/pop/proof.sigstore.json --type https://digicert.com/slsa/key-registration/v1 out/pop/nonce.txt >> out/pop/verify_default.txt 2>&1; echo "exit=$?" >> out/pop/verify_default.txt
+          echo "\$ cosign verify-blob-attestation --rekor-threshold=0 --timestamp-threshold=1 --key pop.pub --bundle proof-notlog.sigstore.json --type https://digicert.com/slsa/key-registration/v1 nonce.txt" > out/pop/verify_notlog.txt
+          $C verify-blob-attestation --rekor-threshold=0 --timestamp-threshold=1 --key out/pop/pop.pub --bundle out/pop/proof-notlog.sigstore.json --type https://digicert.com/slsa/key-registration/v1 out/pop/nonce.txt >> out/pop/verify_notlog.txt 2>&1; echo "exit=$?" >> out/pop/verify_notlog.txt
           cat out/pop/*.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
