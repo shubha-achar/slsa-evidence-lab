@@ -3,7 +3,12 @@ name: vf-02-verifier-claims
 # (keyed path, levels, fail-closed behaviour, non-GitHub platforms). Binaries are
 # pinned by sha256 in vf/install.sh. Harness inputs come from a secret and every
 # output is scrubbed of the third party's handle before upload.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: script under vf009/ to run
+        default: run.sh
 permissions:
   contents: read
 jobs:
@@ -18,13 +23,16 @@ jobs:
       - name: Run claims
         env:
           VF009_HARNESS_B64: ${{ secrets.VF009_HARNESS_B64 }}
-        run: bash vf009/run.sh
+          SCRIPT: ${{ inputs.script }}
+        run: |
+          case "$SCRIPT" in run.sh|run2.sh) ;; *) echo "unknown script"; exit 2;; esac
+          bash "vf009/$SCRIPT"
       - name: Results
         if: always()
         run: column -t -s $'\t' vfout/slsa-verifier-new/results.tsv || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: vf-02-verifier-claims
+          name: vf-02-verifier-claims-${{ inputs.script }}
           path: vfout/
           retention-days: 30
