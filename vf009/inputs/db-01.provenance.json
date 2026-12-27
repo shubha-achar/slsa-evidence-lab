@@ -1,0 +1,224 @@
+{
+  "_type": "https://in-toto.io/Statement/v0.1",
+  "predicateType": "https://slsa.dev/provenance/v0.2",
+  "subject": [
+    {
+      "name": "pkg:docker/alpine?platform=linux/amd64",
+      "digest": {
+        "sha256": "4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1"
+      }
+    }
+  ],
+  "predicate": {
+    "buildConfig": {
+      "digestMapping": {
+        "sha256:0cde2d89a6213b6c8cae446bd629b4450eefa200ba7de77f3b8d42f0a71d3a46": "step1",
+        "sha256:32c055a814b60524f5cb4e77fa87c0dcb2e597180b0ca3596f5d1438c40fb10d": "step0",
+        "sha256:42a570eeeb71f8961c0a2b3aaf552a165110da72ee30613a85913fe970f3d804": "step2"
+      },
+      "llbDefinition": [
+        {
+          "id": "step0",
+          "op": {
+            "Op": {
+              "source": {
+                "attrs": {
+                  "git.authheadersecret": "GIT_AUTH_HEADER",
+                  "git.authtokensecret": "GIT_AUTH_TOKEN",
+                  "git.fullurl": "https://github.com/alpinelinux/docker-alpine.git"
+                },
+                "identifier": "git://github.com/alpinelinux/docker-alpine.git#147b9428e1d7883705f06daa898840309583b54e:x86_64"
+              }
+            },
+            "constraints": {}
+          }
+        },
+        {
+          "id": "step1",
+          "inputs": [
+            "step0:0"
+          ],
+          "op": {
+            "Op": {
+              "file": {
+                "actions": [
+                  {
+                    "Action": {
+                      "copy": {
+                        "allowEmptyWildcard": true,
+                        "allowWildcard": true,
+                        "attemptUnpackDockerCompatibility": true,
+                        "createDestPath": true,
+                        "dest": "/",
+                        "dirCopyContents": true,
+                        "followSymlink": true,
+                        "mode": -1,
+                        "src": "/alpine-minirootfs-3.25.1-x86_64.tar.gz",
+                        "timestamp": -1
+                      }
+                    },
+                    "input": -1,
+                    "output": 0,
+                    "secondaryInput": 0
+                  }
+                ]
+              }
+            },
+            "constraints": {}
+          }
+        },
+        {
+          "id": "step2",
+          "inputs": [
+            "step1:0"
+          ],
+          "op": {
+            "Op": null
+          }
+        }
+      ]
+    },
+    "buildType": "https://mobyproject.org/buildkit@v1",
+    "builder": {
+      "id": "https://github.com/docker-library"
+    },
+    "invocation": {
+      "configSource": {
+        "entryPoint": "Dockerfile",
+        "uri": "https://github.com/alpinelinux/docker-alpine.git#147b9428e1d7883705f06daa898840309583b54e:x86_64"
+      },
+      "environment": {
+        "platform": "linux/amd64"
+      },
+      "parameters": {
+        "args": {
+          "build-arg:BUILDKIT_DOCKERFILE_CHECK": "skip=all",
+          "build-arg:BUILDKIT_SYNTAX": "tianon/buildkit:0.16@sha256:0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec",
+          "cmdline": "tianon/buildkit:0.16@sha256:0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec",
+          "source": "tianon/buildkit:0.16@sha256:0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec"
+        },
+        "frontend": "gateway.v0",
+        "secrets": [
+          {
+            "id": "GIT_AUTH_HEADER",
+            "optional": true
+          },
+          {
+            "id": "GIT_AUTH_TOKEN",
+            "optional": true
+          }
+        ]
+      }
+    },
+    "materials": [
+      {
+        "digest": {
+          "sha256": "ab0fe648b2e40a84a3aa14fb06186ffae5e04891659e28defe95575ab147610a"
+        },
+        "uri": "pkg:docker/docker/scout-sbom-indexer@1?digest=sha256:ab0fe648b2e40a84a3aa14fb06186ffae5e04891659e28defe95575ab147610a"
+      },
+      {
+        "digest": {
+          "sha256": "0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec"
+        },
+        "uri": "pkg:docker/tianon/buildkit@0.16?digest=sha256:0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec&platform=linux%2Famd64"
+      },
+      {
+        "digest": {
+          "sha256": "0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec"
+        },
+        "uri": "pkg:docker/tianon/buildkit@0.16?digest=sha256:0643e13619f13d610e0ad3d4e589d5dc16cb2ec4e21f725bfdd9fb1be03639ec"
+      },
+      {
+        "digest": {
+          "sha1": "147b9428e1d7883705f06daa898840309583b54e"
+        },
+        "uri": "https://github.com/alpinelinux/docker-alpine.git#147b9428e1d7883705f06daa898840309583b54e"
+      }
+    ],
+    "metadata": {
+      "buildFinishedOn": "2026-12-16T01:13:51.361807978Z",
+      "buildInvocationID": "ahtm3yntltozldo698f9izcgr",
+      "buildStartedOn": "2026-12-16T01:13:37.248905152Z",
+      "completeness": {
+        "environment": true,
+        "materials": true,
+        "parameters": true
+      },
+      "https://mobyproject.org/buildkit@v1#hermetic": true,
+      "https://mobyproject.org/buildkit@v1#metadata": {
+        "layers": {
+          "step1:0": [
+            [
+              {
+                "digest": "sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1",
+                "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+                "size": 3873817
+              }
+            ]
+          ]
+        },
+        "source": {
+          "infos": [
+            {
+              "data": "RlJPTSBzY3JhdGNoCkFERCBhbHBpbmUtbWluaXJvb3Rmcy0zLjI1LjEteDg2XzY0LnRhci5neiAvCkNNRCBbIi9iaW4vc2giXQo=",
+              "digestMapping": {
+                "sha256:32c055a814b60524f5cb4e77fa87c0dcb2e597180b0ca3596f5d1438c40fb10d": "step0",
+                "sha256:84a3c5696f22e8a25a1a17c0752cf316ace323582991b7f7d86d118de633f530": "step1"
+              },
+              "filename": "Dockerfile",
+              "language": "Dockerfile",
+              "llbDefinition": [
+                {
+                  "id": "step0",
+                  "op": {
+                    "Op": {
+                      "source": {
+                        "attrs": {
+                          "git.authheadersecret": "GIT_AUTH_HEADER",
+                          "git.authtokensecret": "GIT_AUTH_TOKEN",
+                          "git.fullurl": "https://github.com/alpinelinux/docker-alpine.git"
+                        },
+                        "identifier": "git://github.com/alpinelinux/docker-alpine.git#147b9428e1d7883705f06daa898840309583b54e:x86_64"
+                      }
+                    },
+                    "constraints": {}
+                  }
+                },
+                {
+                  "id": "step1",
+                  "inputs": [
+                    "step0:0"
+                  ],
+                  "op": {
+                    "Op": null
+                  }
+                }
+              ]
+            }
+          ],
+          "locations": {
+            "step0": {},
+            "step1": {
+              "locations": [
+                {
+                  "ranges": [
+                    {
+                      "end": {
+                        "line": 2
+                      },
+                      "start": {
+                        "line": 2
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "reproducible": false
+    }
+  }
+}
