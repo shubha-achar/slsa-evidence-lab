@@ -1,0 +1,10 @@
+name: gh-b07-reusable-sha-pin
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+jobs:
+  call:
+    # Same as gh-b02, but the reusable workflow is pinned by full commit SHA (E52 check).
+    uses: shubha-achar/slsa-evidence-lab/.github/workflows/reusable-build-attest.yml@0eaaa8fdb56bebc5fed59ac38b44ef2467bcec28
